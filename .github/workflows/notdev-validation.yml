@@ -1,0 +1,55 @@
+name: NotDev Go 1.27 validation
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Install Go 1.27.5
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+          cache: true
+          cache-dependency-path: |
+            go.mod
+            notdev/networking/go.mod
+            notdev/scanner/go.mod
+            notdev/xray/go.mod
+      - name: Verify Go version
+        run: test "$(go version)" = "go version go1.27.5 linux/amd64"
+      - name: Check Go formatting
+        run: |
+          go run ./infra/vformat/main.go -mode check -pwd ./
+          test -z "$(gofmt -l notdev)"
+      - name: Download root dependencies
+        run: go mod download
+      - name: Test Xray core
+        run: go test -timeout 60m ./...
+      - name: Test NotDev networking module
+        run: go -C notdev/networking test -timeout 10m ./...
+      - name: Test NotDev scanner module
+        run: go -C notdev/scanner test -timeout 10m ./...
+      - name: Test NotDev Xray adapter module
+        run: go -C notdev/xray test -timeout 30m ./...
+      - name: Build Windows x64 NotDev desktop host
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C notdev/xray build -trimpath -buildvcs=false -o notdev-desktop-windows-x64.exe ./cmd/notdev-desktop
+      - name: Upload Windows x64 validation binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: notdev-desktop-windows-x64-validation
+          path: notdev/xray/notdev-desktop-windows-x64.exe
+          if-no-files-found: error
