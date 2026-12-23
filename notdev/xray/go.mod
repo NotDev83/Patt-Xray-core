@@ -6,7 +6,6 @@ require (
 	notdev/networking v0.0.0
 	notdev/scanner v0.0.0
 	github.com/xtls/xray-core v1.260327.1-0.20261222204406-9af0f0cd3a00
-	golang.org/x/mobile v0.0.0-20260908204917-8b95e45f8d3e
 )
 
 replace notdev/scanner => ../scanner

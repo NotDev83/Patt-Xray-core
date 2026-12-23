@@ -1,11 +1,6 @@
-// Package xray runs Xray-core for the NotDev app, bound for Android with gomobile (see
-// scripts/build_xray.sh): one Xray instance at a time, started from the app's JSON config,
-// reading from the TUN device the app's VpnService opened. Only what the app uses: start and
-// stop, a delay test through the running instance, the outbound traffic counters, the browser
-// dialer address and the version.
-//
-// The app excludes itself from its VPN, so Xray's own sockets bypass the tunnel without
-// VpnService.protect.
+// Package xray provides the Windows desktop adapter for NotDev VPN.
+// It manages the Xray core instance, outbound probes, scanner bridge, networking helpers,
+// SSH proxy integration, traffic counters, and browser dialer.
 package xray
 
 import (
@@ -36,8 +31,8 @@ import (
 	sshproxy "notdev/xray/sshproxy"
 )
 
-// ScannerBridge adapts the independent scanner API to gomobile's primitive Go types.
-// Its JSON methods are transport glue for the Android Flutter platform-channel adapter.
+// ScannerBridge adapts the independent scanner API to the desktop scanner bridge's primitive API types.
+// Its JSON methods are transport glue for the desktop application adapter.
 type ScannerBridge struct {
 	mu     sync.Mutex
 	scan   *scanner.Scanner
@@ -180,7 +175,7 @@ func StartEchGateway() string {
 	return ""
 }
 
-// CheckDNSJSON adapts networking.CheckDNS to gomobile's string-only API.
+// CheckDNSJSON adapts networking.CheckDNS to the desktop adapter's string-based API.
 func CheckDNSJSON(reqJSON string) string {
 	var req networking.DNSRequest
 	if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {

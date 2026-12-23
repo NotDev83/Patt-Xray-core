@@ -35,6 +35,7 @@ $env:CGO_ENABLED = "0"
 go -C notdev/xray build -trimpath -buildvcs=false -o notdev-desktop.exe ./cmd/notdev-desktop
 ```
 
-The desktop host is deliberately kept separate from core packages. Platform
-features must be wired through the adapter only when the target platform and
-application mode support them.
+The Windows desktop host is deliberately kept separate from core packages. The current
+NotDev VPN application target is Windows x64; no gomobile or Android binding is part of
+this adapter. Platform-specific features must be wired through the adapter only when the
+target platform and application mode support them.
