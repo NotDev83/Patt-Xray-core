@@ -387,6 +387,60 @@ func TestParseAetherSelectedEndpointSupportsWireGuardAndGOOL(t *testing.T) {
 	}
 }
 
+func TestParseAetherSelectedEndpointRejectsUnverifiedGOOLEdge(t *testing.T) {
+	if hit, ok := parseAetherSelectedEndpoint("gool", "[+] using cloudflare edge 162.159.197.3:443 (outer) and 162.159.192.1:2408 (inner)"); ok {
+		t.Fatalf("GOOL edge line before ready must not be accepted: %#v", hit)
+	}
+}
+
+func TestAetherScanResultLimit(t *testing.T) {
+	for _, test := range []struct {
+		input int
+		want  int
+	}{
+		{input: 0, want: 10},
+		{input: 1, want: 1},
+		{input: 10, want: 10},
+		{input: 25, want: 10},
+	} {
+		if got := aetherScanResultLimit(test.input); got != test.want {
+			t.Errorf("aetherScanResultLimit(%d) = %d, want %d", test.input, got, test.want)
+		}
+	}
+}
+
+func TestAppendAetherScanHitSortsAndDeduplicates(t *testing.T) {
+	var results []aetherScanHit
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.1:443", PingMs: 42}, 10, false, nil)
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.2:443", PingMs: 18}, 10, false, nil)
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.1:443", PingMs: 25}, 10, false, nil)
+
+	if len(results) != 2 {
+		t.Fatalf("results = %d, want 2", len(results))
+	}
+	if results[0].Endpoint != "162.159.1.2:443" || results[0].PingMs != 18 {
+		t.Fatalf("fastest result = %#v", results[0])
+	}
+	if results[1].Endpoint != "162.159.1.1:443" || results[1].PingMs != 25 {
+		t.Fatalf("deduplicated result = %#v", results[1])
+	}
+}
+
+func TestAppendAetherScanHitKeepsFinalSelectionWithinLimit(t *testing.T) {
+	var results []aetherScanHit
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.1:443", PingMs: 40}, 2, false, nil)
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.2:443", PingMs: 50}, 2, false, nil)
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.3:443", PingMs: 60}, 2, false, nil)
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.4:443", PingMs: 10}, 2, true, nil)
+
+	if len(results) != 2 {
+		t.Fatalf("results = %d, want 2", len(results))
+	}
+	if results[0].Endpoint != "162.159.1.4:443" || results[1].Endpoint != "162.159.1.1:443" {
+		t.Fatalf("results not sorted to retain the fastest final selection: %#v", results)
+	}
+}
+
 func TestAetherScanWaitsForConfiguredExitAcceptance(t *testing.T) {
 	if !aetherScanNeedsExitAcceptance(map[string]string{"AETHER_EXIT_LOC": "DE"}) {
 		t.Fatal("AETHER_EXIT_LOC must require exit acceptance")

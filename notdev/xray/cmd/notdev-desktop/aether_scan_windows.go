@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -66,9 +67,9 @@ func setAetherProcessPaused(pid int, paused bool) error {
 	return nil
 }
 
-// PattN's scanner trusts the endpoint Aether finally selected after its tunnel/data-plane
-// verification. Intermediate "candidate ok" lines are deliberately not imported: they are
-// probes, not the final endpoint accepted for the running tunnel.
+// Aether's ironclad mode emits "candidate ok" only after a real HTTP data-plane
+// round trip. Those verified candidates are streamed live; the final selection is
+// retained as a fallback and the returned list is sorted by measured RTT.
 func parseAetherSelectedEndpoint(protocol, line string) (aetherScanHit, bool) {
 	var match []string
 	switch protocol {
@@ -78,9 +79,6 @@ func parseAetherSelectedEndpoint(protocol, line string) (aetherScanHit, bool) {
 		match = aetherSelectedWgLine.FindStringSubmatch(line)
 	case "gool":
 		match = aetherGoolReadyLine.FindStringSubmatch(line)
-		if len(match) != 3 {
-			match = aetherGoolEdgeLine.FindStringSubmatch(line)
-		}
 	default:
 		return aetherScanHit{}, false
 	}
@@ -112,6 +110,78 @@ func parseAetherCandidateRtt(line string) (string, float64, bool) {
 	endpoint := normalizeAetherEndpoint(match[1])
 	ping, ok := parseAetherRttMs(match[2])
 	return endpoint, ping, ok && endpoint != ""
+}
+
+
+func aetherScanResultLimit(requested int) int {
+	if requested < 1 {
+		return 10
+	}
+	if requested > 10 {
+		return 10
+	}
+	return requested
+}
+
+func sortAetherScanHits(results []aetherScanHit) {
+	sort.SliceStable(results, func(i, j int) bool {
+		left, right := results[i].PingMs, results[j].PingMs
+		if left <= 0 {
+			return false
+		}
+		if right <= 0 {
+			return true
+		}
+		return left < right
+	})
+}
+
+func appendAetherScanHit(results *[]aetherScanHit, hit aetherScanHit, limit int, final bool, onResult func(aetherScanHit)) {
+	if hit.Endpoint == "" {
+		return
+	}
+	if limit < 1 {
+		limit = 10
+	}
+	for i := range *results {
+		current := &(*results)[i]
+		if current.Endpoint != hit.Endpoint || current.InnerEndpoint != hit.InnerEndpoint {
+			continue
+		}
+		updated := false
+		if hit.PingMs > 0 && (current.PingMs <= 0 || hit.PingMs < current.PingMs) {
+			current.PingMs = hit.PingMs
+			updated = true
+		}
+		if hit.MasqueSni != "" && current.MasqueSni != hit.MasqueSni {
+			current.MasqueSni = hit.MasqueSni
+			updated = true
+		}
+		updatedHit := *current
+		if updated {
+			sortAetherScanHits(*results)
+			if final && onResult != nil {
+				onResult(updatedHit)
+			}
+		}
+		return
+	}
+	if len(*results) >= limit && !final {
+		return
+	}
+	*results = append(*results, hit)
+	sortAetherScanHits(*results)
+	if len(*results) > limit {
+		*results = (*results)[:limit]
+	}
+	if onResult != nil {
+		for _, kept := range *results {
+			if kept.Endpoint == hit.Endpoint && kept.InnerEndpoint == hit.InnerEndpoint {
+				onResult(kept)
+				return
+			}
+		}
+	}
 }
 
 func parseAetherMasqueSniMove(line string) string {
@@ -270,8 +340,10 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 	for key, value := range req.AetherEnvironment {
 		settings[key] = value
 	}
-	scanMode := normalizeAetherScanMode(settings["AETHER_SCAN"])
+	requestedScanMode := normalizeAetherScanMode(settings["AETHER_SCAN"])
+	scanMode := "ironclad"
 	settings["AETHER_SCAN"] = scanMode
+	outputLimit := aetherScanResultLimit(req.AetherOutputCount)
 
 	scanLogPath := filepath.Join(absoluteDir, "aether-scan.log")
 	scanLog, err := os.OpenFile(scanLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -290,8 +362,8 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 			transport = "h2"
 		}
 	}
-	writeScanLog("=== Aether endpoint scan started: protocol=%s mode=%s ip=%s dns=%s transport=%s sni=%s ===",
-		protocol, scanMode, settings["AETHER_IP"], settings["AETHER_DNS"], transport, settings["AETHER_MASQUE_SNI"])
+	writeScanLog("=== Aether endpoint scan started: protocol=%s mode=%s requestedMode=%s outputLimit=%d ip=%s dns=%s transport=%s sni=%s ===",
+		protocol, scanMode, requestedScanMode, outputLimit, settings["AETHER_IP"], settings["AETHER_DNS"], transport, settings["AETHER_MASQUE_SNI"])
 
 	upstream, closeUpstream, err := startAetherScanUpstream(req, parent.Done())
 	if err != nil {
@@ -355,16 +427,22 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 
 	var selected *aetherScanHit
 	var pendingExitHit *aetherScanHit
+	var results []aetherScanHit
 	var waitErr error
 	finished := false
 	paused := false
 	needsExitAcceptance := aetherScanNeedsExitAcceptance(settings)
 
-	masqueSni := ""
+	masqueSni := strings.TrimSpace(settings["AETHER_MASQUE_SNI"])
 	candidateRtts := make(map[string]float64)
 	acceptLine := func(line string) {
 		if endpoint, ping, ok := parseAetherCandidateRtt(line); ok {
 			candidateRtts[endpoint] = ping
+			if protocol != "gool" && outputLimit >= 3 && !needsExitAcceptance {
+				appendAetherScanHit(&results, aetherScanHit{
+					Endpoint: endpoint, PingMs: ping, MasqueSni: masqueSni,
+				}, outputLimit, false, onResult)
+			}
 			return
 		}
 		if movedSni := parseAetherMasqueSniMove(line); movedSni != "" {
@@ -377,11 +455,13 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 		if pendingExitHit != nil {
 			if aetherExitAcceptedLine.MatchString(line) {
 				hit := *pendingExitHit
+				if hit.PingMs <= 0 {
+					hit.PingMs = candidateRtts[hit.Endpoint]
+				}
+				hit.MasqueSni = masqueSni
 				selected = &hit
 				pendingExitHit = nil
-				if onResult != nil {
-					onResult(hit)
-				}
+				appendAetherScanHit(&results, hit, outputLimit, true, onResult)
 				return
 			}
 			if aetherExitRejectedLine.MatchString(line) {
@@ -402,9 +482,7 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 			return
 		}
 		selected = &hit
-		if onResult != nil {
-			onResult(hit)
-		}
+		appendAetherScanHit(&results, hit, outputLimit, true, onResult)
 	}
 
 	for !finished && selected == nil {
@@ -467,10 +545,17 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 	}
 	_ = reader.Close()
 
-	if selected != nil {
-		writeScanLog("RESULT: selected verified endpoint=%s pingMs=%.2f inner=%s sni=%s",
-			selected.Endpoint, selected.PingMs, selected.InnerEndpoint, selected.MasqueSni)
-		return []aetherScanHit{*selected}, nil
+	sortAetherScanHits(results)
+	if len(results) > 0 {
+		for _, hit := range results {
+			writeScanLog("RESULT: verified endpoint=%s pingMs=%.2f inner=%s sni=%s",
+				hit.Endpoint, hit.PingMs, hit.InnerEndpoint, hit.MasqueSni)
+		}
+		if waitErr != nil {
+			writeScanLog("WARNING: scanner exited after verified results: %v", waitErr)
+		}
+		_ = scanLog.Sync()
+		return results, nil
 	}
 	_ = scanLog.Sync()
 	if waitErr != nil {
