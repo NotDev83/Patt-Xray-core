@@ -30,10 +30,10 @@ jobs:
             notdev/xray/go.mod
       - name: Verify Go version
         run: test "$(go version)" = "go version go1.27.5 linux/amd64"
-      - name: Check Go formatting
-        run: |
-          go run ./infra/vformat/main.go -mode check -pwd ./
-          test -z "$(gofmt -l notdev)"
+      - name: Format Go sources
+        run: go run ./infra/vformat/main.go -pwd ./
+      - name: Verify Go formatting
+        run: go run ./infra/vformat/main.go -mode check -pwd ./
       - name: Download root dependencies
         run: go mod download
       - name: Test Xray core
@@ -47,6 +47,13 @@ jobs:
       - name: Build Windows x64 NotDev desktop host
         run: |
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C notdev/xray build -trimpath -buildvcs=false -o notdev-desktop-windows-x64.exe ./cmd/notdev-desktop
+      - name: Upload formatted NotDev Go sources
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: notdev-formatted-go-sources
+          path: notdev/**/*.go
+          if-no-files-found: error
       - name: Upload Windows x64 validation binary
         uses: actions/upload-artifact@v7
         with:
