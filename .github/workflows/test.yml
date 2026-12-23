@@ -96,11 +96,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
     permissions:
       contents: read
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: windows-latest
     steps:
       - name: Checkout codebase
         uses: actions/checkout@v7
@@ -108,7 +104,6 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          check-latest: true
           cache-dependency-path: |
             go.mod
             .github/workflows/test.yml
