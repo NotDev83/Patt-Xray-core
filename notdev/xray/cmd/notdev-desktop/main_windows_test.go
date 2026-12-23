@@ -441,6 +441,30 @@ func TestAppendAetherScanHitKeepsFinalSelectionWithinLimit(t *testing.T) {
 	}
 }
 
+func TestAppendAetherScanHitRetainsFastestWhenLimitReached(t *testing.T) {
+	var results []aetherScanHit
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.1:443", PingMs: 40}, 2, false, nil)
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.2:443", PingMs: 50}, 2, false, nil)
+	appendAetherScanHit(&results, aetherScanHit{Endpoint: "162.159.1.3:443", PingMs: 10}, 2, false, nil)
+
+	if len(results) != 2 || results[0].Endpoint != "162.159.1.3:443" || results[1].Endpoint != "162.159.1.1:443" {
+		t.Fatalf("results did not retain the fastest endpoints: %#v", results)
+	}
+}
+
+func TestAppendAetherScanHitNotifiesFinalDuplicate(t *testing.T) {
+	var results []aetherScanHit
+	hit := aetherScanHit{Endpoint: "162.159.1.1:443", PingMs: 20}
+	appendAetherScanHit(&results, hit, 10, false, nil)
+	var notified []aetherScanHit
+	appendAetherScanHit(&results, hit, 10, true, func(result aetherScanHit) {
+		notified = append(notified, result)
+	})
+	if len(notified) != 1 || notified[0].Endpoint != hit.Endpoint {
+		t.Fatalf("final duplicate notification = %#v", notified)
+	}
+}
+
 func TestAetherScanWaitsForConfiguredExitAcceptance(t *testing.T) {
 	if !aetherScanNeedsExitAcceptance(map[string]string{"AETHER_EXIT_LOC": "DE"}) {
 		t.Fatal("AETHER_EXIT_LOC must require exit acceptance")

@@ -26,7 +26,6 @@ var (
 	aetherSelectedMasqueLine = regexp.MustCompile(`selected MASQUE gateway (\S+)(?: \(rtt ([^ )]+)\))?`)
 	aetherSelectedWgLine     = regexp.MustCompile(`selected WireGuard endpoint (\S+)(?:.*?rtt ([^ )]+))?`)
 	aetherGoolReadyLine      = regexp.MustCompile(`gool ready: masque (\S+) carries wireguard (\S+)`)
-	aetherGoolEdgeLine       = regexp.MustCompile(`using cloudflare edge (\S+) \(outer\) and (\S+) \(inner\)`)
 	aetherExitAcceptedLine   = regexp.MustCompile(`exit location \S+ accepted`)
 	aetherExitRejectedLine   = regexp.MustCompile(`exit location \S+ rejected`)
 	aetherMasqueSniMoveLine  = regexp.MustCompile(`the scan reached gateways only with the server name ([^ \t\n\x0B\f\r;]+); switching to it`)
@@ -159,13 +158,10 @@ func appendAetherScanHit(results *[]aetherScanHit, hit aetherScanHit, limit int,
 		updatedHit := *current
 		if updated {
 			sortAetherScanHits(*results)
-			if final && onResult != nil {
-				onResult(updatedHit)
-			}
 		}
-		return
-	}
-	if len(*results) >= limit && !final {
+		if final && onResult != nil {
+			onResult(updatedHit)
+		}
 		return
 	}
 	*results = append(*results, hit)
@@ -310,8 +306,9 @@ func aetherScanArguments(protocol, bind, upstream string, settings map[string]st
 	return args
 }
 
-// scanAetherWindows runs Aether's own scanner with the effective profile settings and a
-// direct Freedom upstream. Only Aether's final selected/verified endpoint is returned.
+// scanAetherWindows runs Aether's own ironclad scanner with the effective profile settings
+// and a direct Freedom upstream. It streams data-plane-verified candidates and returns
+// the fastest verified endpoints, subject to the requested output count.
 func scanAetherWindows(root string, req request, parent context.Context, controls <-chan string, onResult func(aetherScanHit)) ([]aetherScanHit, error) {
 	protocol := strings.ToLower(strings.TrimSpace(req.AetherProtocol))
 	if protocol != "masque" && protocol != "wg" && protocol != "gool" {
@@ -437,10 +434,14 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 	acceptLine := func(line string) {
 		if endpoint, ping, ok := parseAetherCandidateRtt(line); ok {
 			candidateRtts[endpoint] = ping
-			if protocol != "gool" && outputLimit >= 3 && !needsExitAcceptance {
+			if protocol != "gool" && !needsExitAcceptance {
+				candidateCallback := onResult
+				if outputLimit < 3 {
+					candidateCallback = nil
+				}
 				appendAetherScanHit(&results, aetherScanHit{
 					Endpoint: endpoint, PingMs: ping, MasqueSni: masqueSni,
-				}, outputLimit, false, onResult)
+				}, outputLimit, false, candidateCallback)
 			}
 			return
 		}
@@ -550,7 +551,7 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 			writeScanLog("RESULT: verified endpoint=%s pingMs=%.2f inner=%s sni=%s",
 				hit.Endpoint, hit.PingMs, hit.InnerEndpoint, hit.MasqueSni)
 		}
-		if waitErr != nil {
+		if waitErr != nil && selected == nil {
 			writeScanLog("WARNING: scanner exited after verified results: %v", waitErr)
 		}
 		_ = scanLog.Sync()
