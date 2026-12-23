@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -30,10 +30,61 @@ jobs:
             notdev/xray/go.mod
       - name: Verify Go version
         run: test "$(go version)" = "go version go1.27.5 linux/amd64"
+      - name: Restore GeoData cache
+        uses: actions/cache/restore@v6
+        with:
+          path: resources
+          key: xray-geodat-
+      - name: Ensure GeoIP and GeoSite assets
+        id: geodata
+        shell: bash
+        run: |
+          mkdir -p resources
+          download_asset() {
+            local source="$1"
+            local destination="$2"
+            local url="https://raw.githubusercontent.com/XTLS/Xray-rules-dat/release/${source}.dat"
+            local expected
+            expected="$(curl -fsSL "${url}.sha256sum" | awk 'NR == 1 {print $1}')"
+            test -n "$expected"
+            curl -fsSL "$url" -o "$destination"
+            local actual
+            actual="$(sha256sum "$destination" | awk '{print $1}')"
+            test "$actual" = "$expected"
+          }
+          changed=false
+          if [ ! -s resources/geoip.dat ]; then
+            download_asset "geoip/geoip-lite" "resources/geoip.dat"
+            changed=true
+          fi
+          if [ ! -s resources/geosite.dat ]; then
+            download_asset "geosite/geosite" "resources/geosite.dat"
+            changed=true
+          fi
+          if [ "$changed" = true ]; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save GeoData cache
+        if: steps.geodata.outputs.updated == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: resources
+          key: xray-geodat-${{ github.sha }}-${{ github.run_number }}
       - name: Format Go sources
         run: go run ./infra/vformat/main.go -pwd ./
       - name: Verify Go formatting
         run: go run ./infra/vformat/main.go -mode check -pwd ./
+      - name: Commit NotDev formatting
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          if ! git diff --quiet -- notdev; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add notdev
+            git commit -m "style: format NotDev Go sources"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
       - name: Download root dependencies
         run: go mod download
       - name: Test Xray core
@@ -47,13 +98,6 @@ jobs:
       - name: Build Windows x64 NotDev desktop host
         run: |
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C notdev/xray build -trimpath -buildvcs=false -o notdev-desktop-windows-x64.exe ./cmd/notdev-desktop
-      - name: Upload formatted NotDev Go sources
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: notdev-formatted-go-sources
-          path: notdev/**/*.go
-          if-no-files-found: error
       - name: Upload Windows x64 validation binary
         uses: actions/upload-artifact@v7
         with:
