@@ -76,7 +76,11 @@ jobs:
         run: go run ./infra/vformat/main.go -pwd ./
       - name: Verify Go formatting
         run: go run ./infra/vformat/main.go -mode check -pwd ./
-      - name: Commit NotDev formatting
+      - name: Download root dependencies
+        run: go mod download
+      - name: Tidy NotDev Xray module
+        run: go -C notdev/xray mod tidy
+      - name: Commit NotDev formatting and module metadata
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
@@ -84,11 +88,9 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add notdev
-            git commit -m "style: format NotDev Go sources"
+            git commit -m "chore: format NotDev sources and tidy modules"
             git push origin "HEAD:${GITHUB_HEAD_REF}"
           fi
-      - name: Download root dependencies
-        run: go mod download
       - name: Test Xray core
         run: go test -timeout 60m ./...
       - name: Test NotDev networking module
@@ -100,6 +102,9 @@ jobs:
       - name: Build Windows x64 NotDev desktop host
         run: |
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C notdev/xray build -trimpath -buildvcs=false -o notdev-desktop-windows-x64.exe ./cmd/notdev-desktop
+      - name: Compile Windows x64 NotDev desktop tests
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C notdev/xray test -c -o notdev-desktop-windows-x64.test.exe ./cmd/notdev-desktop
       - name: Upload Windows x64 validation binary
         uses: actions/upload-artifact@v7
         with:
