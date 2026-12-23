@@ -161,7 +161,7 @@ func startAetherWindows(root string, req request, cancel <-chan struct{}) error 
 	if err != nil {
 		return fmt.Errorf("resolve Aether data directory: %w", err)
 	}
-	if err := os.MkdirAll(absoluteDir, 0700); err != nil {
+	if err := os.MkdirAll(absoluteDir, 0o700); err != nil {
 		return fmt.Errorf("create Aether data directory: %w", err)
 	}
 
@@ -177,7 +177,7 @@ func startAetherWindows(root string, req request, cancel <-chan struct{}) error 
 	}
 
 	logPath := filepath.Join(absoluteDir, "aether.log")
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("open Aether log: %w", err)
 	}
@@ -292,7 +292,7 @@ func ensureAetherIdentities(exe, configDir string, settings map[string]string, u
 	if err != nil {
 		return fmt.Errorf("resolve Aether data directory: %w", err)
 	}
-	if err := os.MkdirAll(absoluteDir, 0700); err != nil {
+	if err := os.MkdirAll(absoluteDir, 0o700); err != nil {
 		return fmt.Errorf("create Aether data directory: %w", err)
 	}
 	configDir = absoluteDir
@@ -345,7 +345,7 @@ func renewAetherIdentity(exe, configDir, protocol, upstream string) error {
 	if strings.TrimSpace(configDir) == "" {
 		return errors.New("Aether data directory was not provided")
 	}
-	if err := os.MkdirAll(configDir, 0700); err != nil {
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		return fmt.Errorf("create Aether data directory: %w", err)
 	}
 

@@ -8,11 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"notdev/xray"
 	"os"
 	"strings"
 	"time"
-
-	"notdev/xray"
 )
 
 type command struct {

@@ -82,20 +82,20 @@ func TestNormalizeAetherScanModeMatchesPattN(t *testing.T) {
 
 func TestAetherScanArgumentsMirrorPattNProfileSettings(t *testing.T) {
 	args := aetherScanArguments("masque", "127.0.0.1:0", "socks5://127.0.0.1:10833", map[string]string{
-		"AETHER_SCAN": "stealth",
-		"AETHER_IP": "4",
-		"AETHER_DNS": "8.8.8.8",
-		"AETHER_NOIZE": "firewall",
-		"AETHER_MASQUE_HTTP2": "1",
-		"AETHER_MASQUE_SNI": "chatgpt.com",
-		"AETHER_MASQUE_H2_FRAGMENT": "1",
-		"AETHER_MASQUE_H2_FRAGMENT_SIZE": "8-16",
+		"AETHER_SCAN":                     "stealth",
+		"AETHER_IP":                       "4",
+		"AETHER_DNS":                      "8.8.8.8",
+		"AETHER_NOIZE":                    "firewall",
+		"AETHER_MASQUE_HTTP2":             "1",
+		"AETHER_MASQUE_SNI":               "chatgpt.com",
+		"AETHER_MASQUE_H2_FRAGMENT":       "1",
+		"AETHER_MASQUE_H2_FRAGMENT_SIZE":  "8-16",
 		"AETHER_MASQUE_H2_FRAGMENT_DELAY": "2-10",
-		"AETHER_ECH": "auto",
-		"AETHER_ECH_DNS": "udp://8.8.8.8",
-		"AETHER_ECH_DOMAIN": "cloudflare-ech.com",
-		"AETHER_EXIT_LOC": "DE",
-		"AETHER_HANDSHAKE_VIA": "NL",
+		"AETHER_ECH":                      "auto",
+		"AETHER_ECH_DNS":                  "udp://8.8.8.8",
+		"AETHER_ECH_DOMAIN":               "cloudflare-ech.com",
+		"AETHER_EXIT_LOC":                 "DE",
+		"AETHER_HANDSHAKE_VIA":            "NL",
 	})
 	for _, want := range []string{"--protocol", "masque", "--scan", "verified", "--ip", "4", "--dns", "8.8.8.8", "--h2", "--fragment", "--fragment-size", "8-16", "--fragment-delay", "2-10", "--masque-sni", "chatgpt.com", "--ech", "auto", "--ech-dns", "udp://8.8.8.8", "--ech-domain", "cloudflare-ech.com", "--exit-loc", "DE", "--handshake-via", "NL", "--upstream", "socks5://127.0.0.1:10833"} {
 		found := false
@@ -117,7 +117,6 @@ func TestAetherScanArgumentsMirrorPattNProfileSettings(t *testing.T) {
 		}
 	}
 }
-
 
 func TestAetherTlsFingerprintArgumentsMirrorPattNProfiles(t *testing.T) {
 	cases := []struct {

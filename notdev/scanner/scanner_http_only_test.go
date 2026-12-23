@@ -24,6 +24,7 @@ func (p *countingProbe) Open(_ context.Context, address string) (HTTPSession, er
 	p.mu.Unlock()
 	return &countingSession{probe: p, address: address}, nil
 }
+
 func (p *countingProbe) OpenBaseline(ctx context.Context) (HTTPSession, error) {
 	return p.Open(ctx, "baseline")
 }
@@ -96,7 +97,6 @@ func TestSessionCloseFailuresAreReported(t *testing.T) {
 	if rejection != "http-failed" || err == nil || !strings.Contains(err.Error(), "close candidate outbound") || result.IP != "" {
 		t.Fatalf("unexpected candidate result: %+v %s %v", result, rejection, err)
 	}
-
 }
 
 func TestResultEventContainsOnlyIPAndDelay(t *testing.T) {

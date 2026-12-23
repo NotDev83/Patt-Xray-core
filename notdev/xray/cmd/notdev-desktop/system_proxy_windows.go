@@ -19,7 +19,7 @@ const (
 
 var (
 	internetSetOption = syscall.NewLazyDLL("wininet.dll").NewProc("InternetSetOptionW")
-	proxySnapshot    *systemProxySnapshot
+	proxySnapshot     *systemProxySnapshot
 )
 
 type systemProxySnapshot struct {
@@ -34,7 +34,7 @@ func proxySnapshotPath() (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(root, "NotDev")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "system-proxy.json"), nil
@@ -50,7 +50,7 @@ func saveProxySnapshot(s *systemProxySnapshot) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

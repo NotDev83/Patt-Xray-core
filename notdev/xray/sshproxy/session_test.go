@@ -263,6 +263,7 @@ func TestSocksHandshakeTimeout(t *testing.T) {
 		t.Fatalf("read: %v, want the server to close the stalled connection", err)
 	}
 }
+
 func TestStartRequiresValidHostKeyFingerprint(t *testing.T) {
 	base := Config{Host: "127.0.0.1", Port: 22, User: "u", Password: "p"}
 	if _, err := Start(base); err == nil || !strings.Contains(err.Error(), "fingerprint") {
@@ -273,4 +274,3 @@ func TestStartRequiresValidHostKeyFingerprint(t *testing.T) {
 		t.Fatalf("Start with an invalid fingerprint: %v, want a fingerprint validation error", err)
 	}
 }
-

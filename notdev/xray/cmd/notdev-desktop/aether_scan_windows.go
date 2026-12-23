@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"notdev/xray"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
-	"notdev/xray"
 )
 
 var (
@@ -257,7 +257,7 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 	if err != nil {
 		return nil, fmt.Errorf("resolve Aether data directory: %w", err)
 	}
-	if err := os.MkdirAll(absoluteDir, 0700); err != nil {
+	if err := os.MkdirAll(absoluteDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create Aether data directory: %w", err)
 	}
 
@@ -274,7 +274,7 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 	settings["AETHER_SCAN"] = scanMode
 
 	scanLogPath := filepath.Join(absoluteDir, "aether-scan.log")
-	scanLog, err := os.OpenFile(scanLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	scanLog, err := os.OpenFile(scanLogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open Aether endpoint scan log: %w", err)
 	}
@@ -359,7 +359,7 @@ func scanAetherWindows(root string, req request, parent context.Context, control
 	finished := false
 	paused := false
 	needsExitAcceptance := aetherScanNeedsExitAcceptance(settings)
-	
+
 	masqueSni := ""
 	candidateRtts := make(map[string]float64)
 	acceptLine := func(line string) {

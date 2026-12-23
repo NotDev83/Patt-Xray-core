@@ -8,11 +8,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"notdev/scanner"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"notdev/scanner"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"

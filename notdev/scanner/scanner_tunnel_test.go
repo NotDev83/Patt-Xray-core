@@ -28,6 +28,7 @@ type attemptProbe struct {
 func (p *attemptProbe) Open(context.Context, string) (HTTPSession, error) { return p, nil }
 func (p *attemptProbe) OpenBaseline(context.Context) (HTTPSession, error) { return p, nil }
 func (p *attemptProbe) Close() error                                      { p.closed = true; return nil }
+
 func (p *attemptProbe) Ping(context.Context) (time.Duration, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -105,6 +106,7 @@ func (p *fixedProbe) Open(_ context.Context, address string) (HTTPSession, error
 	p.last = address
 	return &fixedSession{probe: p}, nil
 }
+
 func (p *fixedProbe) OpenBaseline(ctx context.Context) (HTTPSession, error) {
 	return p.Open(ctx, "baseline")
 }

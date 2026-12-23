@@ -12,6 +12,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"notdev/networking"
+	"notdev/scanner"
 	"os"
 	"strconv"
 	"strings"
@@ -26,8 +28,6 @@ import (
 	"github.com/xtls/xray-core/infra/conf/serial"
 	_ "github.com/xtls/xray-core/main/distro/all"
 	"github.com/xtls/xray-core/transport/internet/browser_dialer"
-	"notdev/networking"
-	"notdev/scanner"
 	sshproxy "notdev/xray/sshproxy"
 )
 
@@ -470,13 +470,13 @@ func (c *Controller) measureDelayURL(url string, timeout time.Duration) (int64, 
 	return best, nil
 }
 
-/// OutboundProbe is one V2Ray config to measure through a temporary Xray outbound.
+// / OutboundProbe is one V2Ray config to measure through a temporary Xray outbound.
 type OutboundProbe struct {
 	ID     string          `json:"id"`
 	Config json.RawMessage `json:"config"`
 }
 
-/// OutboundProbeResult reports real HTTP delay through the selected Xray outbound.
+// / OutboundProbeResult reports real HTTP delay through the selected Xray outbound.
 type OutboundProbeResult struct {
 	ID    string `json:"id"`
 	Delay int64  `json:"delay"`

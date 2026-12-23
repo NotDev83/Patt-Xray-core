@@ -32,6 +32,7 @@ func (p *independentProbe) Open(_ context.Context, address string) (HTTPSession,
 	p.mu.Unlock()
 	return session, nil
 }
+
 func (*independentProbe) OpenBaseline(context.Context) (HTTPSession, error) {
 	return immediateSession{}, nil
 }
@@ -45,6 +46,7 @@ func (s *independentSession) Ping(ctx context.Context) (time.Duration, error) {
 		return 0, ctx.Err()
 	}
 }
+
 func (s *independentSession) Close() error {
 	close(s.closed)
 	return nil

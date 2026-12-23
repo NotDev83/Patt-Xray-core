@@ -4,9 +4,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/binary"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,43 +14,45 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 const (
-	firefoxCoreName = "Firefox-VPN-Core.exe"
-	firefoxProxy    = "127.0.0.1:10810"
+	firefoxCoreName             = "Firefox-VPN-Core.exe"
+	firefoxProxy                = "127.0.0.1:10810"
 	firefoxDashboardDefaultPort = 11820
-	firefoxDashboardPortFile = "dashboard-port"
-	firefoxTokenFile = "local-api.token"
+	firefoxDashboardPortFile    = "dashboard-port"
+	firefoxTokenFile            = "local-api.token"
 )
 
 type firefoxProcessState struct {
-	mu          sync.Mutex
-	startMu     sync.Mutex
-	configMu    sync.Mutex
-	cmd         *exec.Cmd
-	stdin       io.WriteCloser
-	done        chan struct{}
-	exitErr     error
-	token       string
-	dataDir     string
-	configured  bool
+	mu         sync.Mutex
+	startMu    sync.Mutex
+	configMu   sync.Mutex
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	done       chan struct{}
+	exitErr    error
+	token      string
+	dataDir    string
+	configured bool
 }
 
 var firefoxCore firefoxProcessState
 
-var firefoxSignInID = regexp.MustCompile(`^[a-fA-F0-9]{24}$`)
-var firefoxAccountID = regexp.MustCompile(`^[a-fA-F0-9]{12}$`)
-var firefoxRelayPath = regexp.MustCompile(`^/r/([a-f0-9]{16}|[a-f0-9]{64})$`)
+var (
+	firefoxSignInID  = regexp.MustCompile(`^[a-fA-F0-9]{24}$`)
+	firefoxAccountID = regexp.MustCompile(`^[a-fA-F0-9]{12}$`)
+	firefoxRelayPath = regexp.MustCompile(`^/r/([a-f0-9]{16}|[a-f0-9]{64})$`)
+)
 
 func firefoxDataDirectory() (string, error) {
 	base, err := os.UserCacheDir()
@@ -62,26 +64,36 @@ func firefoxDataDirectory() (string, error) {
 
 func firefoxDashboardAddress() (string, int, error) {
 	dataDir, err := firefoxDataDirectory()
-	if err != nil { return "", 0, err }
+	if err != nil {
+		return "", 0, err
+	}
 	port := firefoxDashboardDefaultPort
 	if raw, readErr := os.ReadFile(filepath.Join(dataDir, firefoxDashboardPortFile)); readErr == nil {
-		if parsed, parseErr := strconv.Atoi(strings.TrimSpace(string(raw))); parseErr == nil && parsed >= 1024 && parsed <= 65535 { port = parsed }
+		if parsed, parseErr := strconv.Atoi(strings.TrimSpace(string(raw))); parseErr == nil && parsed >= 1024 && parsed <= 65535 {
+			port = parsed
+		}
 	}
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), port, nil
 }
 
 func ensureFirefoxDashboardPort() (string, int, error) {
 	_, preferred, err := firefoxDashboardAddress()
-	if err != nil { return "", 0, err }
+	if err != nil {
+		return "", 0, err
+	}
 	dataDir, err := firefoxDataDirectory()
-	if err != nil { return "", 0, err }
+	if err != nil {
+		return "", 0, err
+	}
 	for port := preferred; port <= 65535 && port < preferred+100; port++ {
 		address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 		listener, listenErr := net.Listen("tcp", address)
-		if listenErr != nil { continue }
+		if listenErr != nil {
+			continue
+		}
 		_ = listener.Close()
 		if port != preferred {
-			if err := os.WriteFile(filepath.Join(dataDir, firefoxDashboardPortFile), []byte(strconv.Itoa(port)), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(dataDir, firefoxDashboardPortFile), []byte(strconv.Itoa(port)), 0o600); err != nil {
 				return "", 0, fmt.Errorf("save available Firefox VPN dashboard port: %w", err)
 			}
 		}
@@ -96,62 +108,102 @@ func firefoxDNSQuery() []byte {
 }
 
 func validateFirefoxDNSReply(reply []byte) error {
-	if len(reply) < 12 { return errors.New("DNS response was too short") }
-	if reply[2]&0x80 == 0 { return errors.New("DNS server returned a non-response packet") }
-	if reply[3]&0x0f != 0 { return fmt.Errorf("DNS server returned response code %d", reply[3]&0x0f) }
-	if binary.BigEndian.Uint16(reply[6:8]) == 0 { return errors.New("DNS server returned no answers") }
+	if len(reply) < 12 {
+		return errors.New("DNS response was too short")
+	}
+	if reply[2]&0x80 == 0 {
+		return errors.New("DNS server returned a non-response packet")
+	}
+	if reply[3]&0x0f != 0 {
+		return fmt.Errorf("DNS server returned response code %d", reply[3]&0x0f)
+	}
+	if binary.BigEndian.Uint16(reply[6:8]) == 0 {
+		return errors.New("DNS server returned no answers")
+	}
 	return nil
 }
 
 func testFirefoxDNS(server string) error {
 	server = strings.TrimSpace(server)
-	if server == "" { return errors.New("enter a DNS server to test") }
+	if server == "" {
+		return errors.New("enter a DNS server to test")
+	}
 	if strings.HasPrefix(strings.ToLower(server), "https://") {
 		u, err := url.Parse(server)
-		if err != nil || u.Host == "" { return errors.New("invalid DNS-over-HTTPS URL") }
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second); defer cancel()
+		if err != nil || u.Host == "" {
+			return errors.New("invalid DNS-over-HTTPS URL")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(firefoxDNSQuery()))
 		req.Header.Set("Content-Type", "application/dns-message")
 		req.Header.Set("Accept", "application/dns-message")
-		resp, err := (&http.Client{Timeout: 6*time.Second}).Do(req)
-		if err != nil { return fmt.Errorf("DNS-over-HTTPS test failed: %w", err) }
+		resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req)
+		if err != nil {
+			return fmt.Errorf("DNS-over-HTTPS test failed: %w", err)
+		}
 		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 { return fmt.Errorf("DNS-over-HTTPS returned HTTP %d", resp.StatusCode) }
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("DNS-over-HTTPS returned HTTP %d", resp.StatusCode)
+		}
 		reply, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		if err != nil { return fmt.Errorf("read DNS-over-HTTPS response: %w", err) }
+		if err != nil {
+			return fmt.Errorf("read DNS-over-HTTPS response: %w", err)
+		}
 		return validateFirefoxDNSReply(reply)
 	}
 	if strings.HasPrefix(strings.ToLower(server), "tls://") {
 		target := strings.TrimPrefix(server, "tls://")
 		host, port, err := net.SplitHostPort(target)
-		if err != nil { host = target; port = "853"; target = net.JoinHostPort(host, port) }
-		if host == "" { return errors.New("invalid DNS-over-TLS server") }
-		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5*time.Second}, "tcp", target, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
-		if err != nil { return fmt.Errorf("DNS-over-TLS connection failed: %w", err) }
+		if err != nil {
+			host = target
+			port = "853"
+			target = net.JoinHostPort(host, port)
+		}
+		if host == "" {
+			return errors.New("invalid DNS-over-TLS server")
+		}
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", target, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+		if err != nil {
+			return fmt.Errorf("DNS-over-TLS connection failed: %w", err)
+		}
 		defer conn.Close()
 		query := firefoxDNSQuery()
 		frame := make([]byte, 2+len(query))
 		binary.BigEndian.PutUint16(frame[:2], uint16(len(query)))
 		copy(frame[2:], query)
-		_ = conn.SetDeadline(time.Now().Add(5*time.Second))
-		if _, err := conn.Write(frame); err != nil { return fmt.Errorf("send DNS-over-TLS query: %w", err) }
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Write(frame); err != nil {
+			return fmt.Errorf("send DNS-over-TLS query: %w", err)
+		}
 		length := make([]byte, 2)
-		if _, err := io.ReadFull(conn, length); err != nil { return fmt.Errorf("read DNS-over-TLS response length: %w", err) }
+		if _, err := io.ReadFull(conn, length); err != nil {
+			return fmt.Errorf("read DNS-over-TLS response length: %w", err)
+		}
 		reply := make([]byte, int(binary.BigEndian.Uint16(length)))
-		if _, err := io.ReadFull(conn, reply); err != nil { return fmt.Errorf("read DNS-over-TLS response: %w", err) }
+		if _, err := io.ReadFull(conn, reply); err != nil {
+			return fmt.Errorf("read DNS-over-TLS response: %w", err)
+		}
 		return validateFirefoxDNSReply(reply)
 	}
 	if _, _, err := net.SplitHostPort(server); err != nil {
-		if net.ParseIP(server) == nil { return errors.New("enter an IP address with optional :port, or a DNS-over-HTTPS URL") }
+		if net.ParseIP(server) == nil {
+			return errors.New("enter an IP address with optional :port, or a DNS-over-HTTPS URL")
+		}
 		server = net.JoinHostPort(server, "53")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second); defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
 	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{Timeout: 4*time.Second}).DialContext(ctx, "udp", server)
+		return (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, "udp", server)
 	}}
 	ips, err := resolver.LookupHost(ctx, "example.com")
-	if err != nil { return fmt.Errorf("DNS query through %s failed: %w", server, err) }
-	if len(ips) == 0 { return errors.New("DNS server returned no addresses for example.com") }
+	if err != nil {
+		return fmt.Errorf("DNS query through %s failed: %w", server, err)
+	}
+	if len(ips) == 0 {
+		return errors.New("DNS server returned no addresses for example.com")
+	}
 	return nil
 }
 
@@ -191,14 +243,16 @@ func ensureFirefoxCore(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dataDir, 0700); err != nil {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return fmt.Errorf("create Firefox VPN private data folder: %w", err)
 	}
 
 	cmd := exec.Command(executable, "-app", "-data-dir", dataDir)
 	cmd.Dir = root
 	address, _, addressErr := ensureFirefoxDashboardPort()
-	if addressErr != nil { return addressErr }
+	if addressErr != nil {
+		return addressErr
+	}
 	cmd.Env = append(os.Environ(), "NOTDEV_FIREFOX_DASHBOARD_LISTEN="+address)
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
@@ -301,7 +355,9 @@ func firefoxAPI(method, path string, payload []byte) ([]byte, error) {
 		body = bytes.NewReader(payload)
 	}
 	address, _, addressErr := firefoxDashboardAddress()
-	if addressErr != nil { return nil, addressErr }
+	if addressErr != nil {
+		return nil, addressErr
+	}
 	req, err := http.NewRequestWithContext(ctx, method, "http://"+address+path, body)
 	if err != nil {
 		return nil, err
@@ -544,7 +600,9 @@ func ensureFirefoxCoreSettings() error {
 	}
 	dashboard["enabled"] = true
 	address, _, addressErr := firefoxDashboardAddress()
-	if addressErr != nil { return addressErr }
+	if addressErr != nil {
+		return addressErr
+	}
 	dashboard["listen"] = address
 
 	systemProxy, _ := cfg["system_proxy"].(map[string]any)
@@ -601,27 +659,52 @@ func ensureFirefoxCoreSettings() error {
 
 func handleFirefoxCommand(root string, action, rawPayload string) (string, error) {
 	var earlyPayload map[string]any
-	if strings.TrimSpace(rawPayload) != "" { _ = json.Unmarshal([]byte(rawPayload), &earlyPayload) }
+	if strings.TrimSpace(rawPayload) != "" {
+		_ = json.Unmarshal([]byte(rawPayload), &earlyPayload)
+	}
 	if action == "dashboardPort" {
-		_, port, err := firefoxDashboardAddress(); if err != nil { return "", err }
+		_, port, err := firefoxDashboardAddress()
+		if err != nil {
+			return "", err
+		}
 		return string(mustJSON(map[string]any{"port": port})), nil
 	}
 	if action == "setDashboardPort" {
-		value, _ := earlyPayload["port"].(float64); port := int(value)
-		if port < 1024 || port > 65535 { return "", errors.New("dashboard port must be between 1024 and 65535") }
+		value, _ := earlyPayload["port"].(float64)
+		port := int(value)
+		if port < 1024 || port > 65535 {
+			return "", errors.New("dashboard port must be between 1024 and 65535")
+		}
 		_, currentPort, currentErr := firefoxDashboardAddress()
-		if currentErr != nil { return "", currentErr }
-		if port == currentPort { return string(mustJSON(map[string]any{"port": port})), nil }
+		if currentErr != nil {
+			return "", currentErr
+		}
+		if port == currentPort {
+			return string(mustJSON(map[string]any{"port": port})), nil
+		}
 		listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err != nil { return "", fmt.Errorf("dashboard port %d is unavailable: %w", port, err) }; _ = listener.Close()
+		if err != nil {
+			return "", fmt.Errorf("dashboard port %d is unavailable: %w", port, err)
+		}
+		_ = listener.Close()
 		stopFirefoxCore()
-		dataDir, err := firefoxDataDirectory(); if err != nil { return "", err }
-		if err := os.MkdirAll(dataDir, 0700); err != nil { return "", err }
-		if err := os.WriteFile(filepath.Join(dataDir, firefoxDashboardPortFile), []byte(strconv.Itoa(port)), 0600); err != nil { return "", fmt.Errorf("save Firefox VPN dashboard port: %w", err) }
+		dataDir, err := firefoxDataDirectory()
+		if err != nil {
+			return "", err
+		}
+		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, firefoxDashboardPortFile), []byte(strconv.Itoa(port)), 0o600); err != nil {
+			return "", fmt.Errorf("save Firefox VPN dashboard port: %w", err)
+		}
 		return string(mustJSON(map[string]any{"port": port})), nil
 	}
 	if action == "testDns" {
-		server, _ := earlyPayload["server"].(string); if err := testFirefoxDNS(server); err != nil { return "", err }
+		server, _ := earlyPayload["server"].(string)
+		if err := testFirefoxDNS(server); err != nil {
+			return "", err
+		}
 		return string(mustJSON(map[string]any{"ok": true})), nil
 	}
 	if err := ensureFirefoxCore(root); err != nil {
@@ -659,42 +742,73 @@ func handleFirefoxCommand(root string, action, rawPayload string) (string, error
 		raw, err := firefoxAPI("GET", "/api/accounts", nil)
 		return string(raw), err
 	case "activateAccount":
-		id, _ := payload["id"].(string); if !firefoxAccountID.MatchString(id) { return "", errors.New("invalid Firefox VPN account id") }
-		raw, err := firefoxAPI("POST", "/api/accounts/"+id+"/activate", []byte("{}")); return string(raw), err
+		id, _ := payload["id"].(string)
+		if !firefoxAccountID.MatchString(id) {
+			return "", errors.New("invalid Firefox VPN account id")
+		}
+		raw, err := firefoxAPI("POST", "/api/accounts/"+id+"/activate", []byte("{}"))
+		return string(raw), err
 	case "deleteAccount":
 		id, _ := payload["id"].(string)
-		if !firefoxAccountID.MatchString(id) { return "", errors.New("invalid Firefox VPN account id") }
-		raw, err := firefoxAPI("DELETE", "/api/accounts/"+id, nil); return string(raw), err
+		if !firefoxAccountID.MatchString(id) {
+			return "", errors.New("invalid Firefox VPN account id")
+		}
+		raw, err := firefoxAPI("DELETE", "/api/accounts/"+id, nil)
+		return string(raw), err
 	case "setAccountEnabled":
-		id, _ := payload["id"].(string); enabled, _ := payload["enabled"].(bool)
-		if !firefoxAccountID.MatchString(id) { return "", errors.New("invalid Firefox VPN account id") }
-		raw, err := firefoxAPI("POST", "/api/accounts/"+id+"/enabled", mustJSON(map[string]bool{"enabled": enabled})); return string(raw), err
+		id, _ := payload["id"].(string)
+		enabled, _ := payload["enabled"].(bool)
+		if !firefoxAccountID.MatchString(id) {
+			return "", errors.New("invalid Firefox VPN account id")
+		}
+		raw, err := firefoxAPI("POST", "/api/accounts/"+id+"/enabled", mustJSON(map[string]bool{"enabled": enabled}))
+		return string(raw), err
 	case "refreshAccountQuota":
 		id, _ := payload["id"].(string)
-		if !firefoxAccountID.MatchString(id) { return "", errors.New("invalid Firefox VPN account id") }
-		raw, err := firefoxAPI("POST", "/api/accounts/"+id+"/refresh", []byte("{}")); return string(raw), err
+		if !firefoxAccountID.MatchString(id) {
+			return "", errors.New("invalid Firefox VPN account id")
+		}
+		raw, err := firefoxAPI("POST", "/api/accounts/"+id+"/refresh", []byte("{}"))
+		return string(raw), err
 	case "moveAccount":
 		id, _ := payload["id"].(string)
 		direction, ok := payload["direction"].(float64)
-		if !firefoxAccountID.MatchString(id) || !ok || (direction != -1 && direction != 1) { return "", errors.New("invalid Firefox VPN account move") }
+		if !firefoxAccountID.MatchString(id) || !ok || (direction != -1 && direction != 1) {
+			return "", errors.New("invalid Firefox VPN account move")
+		}
 		accountsRaw, err := firefoxAPI("GET", "/api/accounts", nil)
-		if err != nil { return "", err }
+		if err != nil {
+			return "", err
+		}
 		var accountView struct {
 			Accounts []struct {
-				ID string `json:"id"`
-				Position int `json:"position"`
+				ID       string `json:"id"`
+				Position int    `json:"position"`
 			} `json:"accounts"`
 		}
-		if err := json.Unmarshal(accountsRaw, &accountView); err != nil { return "", fmt.Errorf("parse Firefox VPN account order: %w", err) }
+		if err := json.Unmarshal(accountsRaw, &accountView); err != nil {
+			return "", fmt.Errorf("parse Firefox VPN account order: %w", err)
+		}
 		sort.Slice(accountView.Accounts, func(i, j int) bool { return accountView.Accounts[i].Position < accountView.Accounts[j].Position })
 		index := -1
-		for i, account := range accountView.Accounts { if account.ID == id { index = i; break } }
+		for i, account := range accountView.Accounts {
+			if account.ID == id {
+				index = i
+				break
+			}
+		}
 		target := index + int(direction)
-		if index < 0 { return "", errors.New("Firefox VPN account was not found") }
-		if target < 0 || target >= len(accountView.Accounts) { return string(accountsRaw), nil }
+		if index < 0 {
+			return "", errors.New("Firefox VPN account was not found")
+		}
+		if target < 0 || target >= len(accountView.Accounts) {
+			return string(accountsRaw), nil
+		}
 		accountView.Accounts[index], accountView.Accounts[target] = accountView.Accounts[target], accountView.Accounts[index]
 		ids := make([]string, 0, len(accountView.Accounts))
-		for _, account := range accountView.Accounts { ids = append(ids, account.ID) }
+		for _, account := range accountView.Accounts {
+			ids = append(ids, account.ID)
+		}
 		raw, err := firefoxAPI("POST", "/api/accounts/order", mustJSON(map[string]any{"ids": ids}))
 		return string(raw), err
 	case "settings":
@@ -799,8 +913,13 @@ func handleFirefoxCommand(root string, action, rawPayload string) (string, error
 			changed = true
 		}
 		if helloSplit, ok := payload["helloSplit"].(string); ok {
-			switch helloSplit { case "off", "auto", "sni", "first-byte", "record": default: return "", errors.New("invalid TLS fragment mode") }
-			network["hello_split"] = helloSplit; changed = true
+			switch helloSplit {
+			case "off", "auto", "sni", "first-byte", "record":
+			default:
+				return "", errors.New("invalid TLS fragment mode")
+			}
+			network["hello_split"] = helloSplit
+			changed = true
 		}
 		if fallback, ok := payload["dnsFallback"].(bool); ok {
 			dns, _ := cfg["dns"].(map[string]any)

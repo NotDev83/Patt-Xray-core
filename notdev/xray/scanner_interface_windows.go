@@ -120,7 +120,7 @@ func scannerPhysicalInterfaceForRoute(family uint16, index uint32) (scannerPhysi
 }
 
 type scannerDNSServer struct {
-	Address       string
+	Address        string
 	InterfaceIndex int
 }
 
