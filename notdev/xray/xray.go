@@ -240,12 +240,8 @@ var registerConsole sync.Once
 // NewController sends Xray's console log (when the config names no log file) to stdout.
 func NewController() *Controller {
 	registerConsole.Do(func() {
-		err := applog.RegisterHandlerCreator(applog.LogType_Console,
-			func(applog.LogType, applog.HandlerCreatorOptions) (commlog.Handler, error) {
-				return commlog.NewLogger(func() commlog.Writer { return stdoutWriter{log.New(os.Stdout, "", 0)} }), nil
-			})
-		if err != nil {
-			log.Printf("console log: %v", err)
+		applog.HandlerCreators[applog.LogType_Console] = func(applog.LogType, applog.HandlerCreatorOptions) (commlog.Handler, error) {
+			return commlog.NewLogger(func() commlog.Writer { return stdoutWriter{log.New(os.Stdout, "", 0)} }), nil
 		}
 	})
 	return &Controller{}
