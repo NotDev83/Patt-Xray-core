@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate:
@@ -72,25 +72,14 @@ jobs:
         with:
           path: resources
           key: xray-geodat-${{ github.sha }}-${{ github.run_number }}
-      - name: Format Go sources
-        run: go run ./infra/vformat/main.go -pwd ./
       - name: Verify Go formatting
         run: go run ./infra/vformat/main.go -mode check -pwd ./
       - name: Download root dependencies
         run: go mod download
       - name: Tidy NotDev Xray module
         run: go -C notdev/xray mod tidy
-      - name: Commit NotDev formatting and module metadata
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          if ! git diff --quiet -- notdev; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add notdev
-            git commit -m "chore: format NotDev sources and tidy modules"
-            git push origin "HEAD:${GITHUB_HEAD_REF}"
-          fi
+      - name: Verify NotDev module metadata is tidy
+        run: git diff --exit-code -- notdev/xray/go.mod notdev/xray/go.sum
       - name: Test Xray core
         run: go test -timeout 60m ./...
       - name: Test NotDev networking module
@@ -111,3 +100,26 @@ jobs:
           name: notdev-desktop-windows-x64-validation
           path: notdev/xray/notdev-desktop-windows-x64.exe
           if-no-files-found: error
+
+  windows-adapter-tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Go 1.27.5
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+          cache: true
+          cache-dependency-path: |
+            go.mod
+            notdev/networking/go.mod
+            notdev/scanner/go.mod
+            notdev/xray/go.mod
+      - name: Test NotDev Xray adapter on Windows
+        run: go -C notdev/xray test -timeout 30m ./...
