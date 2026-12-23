@@ -228,15 +228,6 @@ func validateOutboundTransportSecurity(rawConfig interface{}, senderSettings *pr
 		return nil
 	}
 
-	if vlessCfg, ok := rawConfig.(*VLessOutboundConfig); ok {
-		if vlessCfg.Encryption != "" && vlessCfg.Encryption != "none" {
-			return nil
-		}
-		if requiresTransportSecurity(&vlessCfg.Address) {
-			return errors.New("vless without TLS or other encryption is prohibited unless the server address is a private IP or domain")
-		}
-	}
-
 	if tjCfg, ok := rawConfig.(*TrojanClientConfig); ok {
 		if requiresTransportSecurity(&tjCfg.Address) {
 			return errors.New("trojan without TLS is prohibited unless the server address is a private IP or domain")
@@ -381,9 +372,9 @@ func (c *OutboundDetourConfig) Build() (*configpb.OutboundHandlerConfig, error) 
 	if err := validateXDrive(ts, senderSettings.StreamSettings, nil); err != nil {
 		return nil, err
 	}
-	//if err := validateOutboundTransportSecurity(rawConfig, senderSettings); err != nil {
-	//	return nil, err
-	//}
+	if err := validateOutboundTransportSecurity(rawConfig, senderSettings); err != nil {
+		return nil, err
+	}
 
 	if _, ok := ts.(*masque.ClientConfig); !ok && senderSettings.StreamSettings != nil && senderSettings.StreamSettings.ProtocolName == "masque" {
 		return nil, errors.New("the masque transport can only be used by the masque outbound")
