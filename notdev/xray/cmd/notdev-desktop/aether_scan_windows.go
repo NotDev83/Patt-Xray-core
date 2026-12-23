@@ -112,7 +112,6 @@ func parseAetherCandidateRtt(line string) (string, float64, bool) {
 	return endpoint, ping, ok && endpoint != ""
 }
 
-
 func aetherScanResultLimit(requested int) int {
 	if requested < 1 {
 		return 10
